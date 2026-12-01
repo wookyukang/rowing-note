@@ -225,6 +225,8 @@ textarea{resize:vertical;line-height:1.5}
 .modal .sheet{background:var(--surface);border-radius:16px;padding:16px;width:min(420px,100%);max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:12px}
 .modal img{width:100%;max-height:60vh;object-fit:contain;border-radius:12px;background:#0b3f4a}
 .stat.click{cursor:pointer}.stat.click:hover{border-color:var(--lake)}
+.race-row{display:grid;grid-template-columns:150px minmax(0,1fr) 130px auto;gap:8px;align-items:center}
+@media (max-width:520px){.race-row{grid-template-columns:1fr 1fr}.race-row input:nth-child(2){grid-column:1/-1;order:-1}}
 .weeknav{display:flex;align-items:center;gap:8px}
 .weeknav .secondary{padding:5px 10px}
 .weeknav b{font-family:var(--f-mono);font-size:14px;white-space:nowrap}
@@ -457,6 +459,25 @@ textarea{resize:vertical;line-height:1.5}
 
   <!-- 훈련 계획 -->
   <div id="view-plan" class="stack" hidden>
+    <section class="panel" id="ssPanel">
+      <div class="head-row"><h2>대회 일정으로 시즌 짜기</h2><button class="secondary" id="ssToggle" type="button">일정 입력하기</button></div>
+      <p class="sub">대회 날짜와 중요도를 넣으면 거꾸로 계산해서 기초기 → 특수 준비기 → 시합기 → 테이퍼 → 대회 → 회복까지 날짜별로 짜드려요.</p>
+      <div class="stack" id="ssForm" hidden style="gap:12px">
+        <div class="row2">
+          <div class="field"><label class="lbl" for="ssKind">종목</label><select id="ssKind"></select></div>
+          <div class="field"><label class="lbl" for="ssStart">훈련 시작일</label><input id="ssStart" type="date"></div>
+        </div>
+        <div class="field"><span class="lbl">대회 (A: 가장 중요 → 2주 테이퍼 · B: 중요 → 5일 테이퍼 · C: 연습 경기 → 전날만 가볍게)</span>
+          <div class="stack" id="ssRaces" style="gap:8px"></div>
+          <button class="ghost" id="ssAdd" type="button" style="padding:10px;align-self:flex-start">+ 대회 추가</button>
+        </div>
+        <p class="note" id="ssSummary"></p>
+        <div class="tablebox"><table class="wide"><thead><tr><th>주</th><th>단계</th><th>대회</th><th>세션 · 핵심 훈련</th></tr></thead><tbody id="ssPreview"></tbody></table></div>
+        <button class="primary" id="ssApply" type="button">이 일정으로 계획 올리기</button>
+        <p class="msg" id="ssMsg"></p>
+        <p class="note">다음 대회까지 10주 이상이면 기초기, 5–9주면 특수 준비기, 4주 이내면 시합기예요. 대회 다음 날부터 회복일이 들어가요. 12–2월 수상 훈련은 실내 바이크로 바꿔요. 일반 원칙으로 만든 계획이라 코치님이 몸 상태를 보고 조절하세요.</p>
+      </div>
+    </section>
     <section class="panel">
       <div class="head-row"><h2>훈련 프로그램</h2><button class="secondary" id="progToggle" type="button">프로그램 적용하기</button></div>
       <p class="sub" id="progSub">템플릿과 시작일을 고르면 몇 주치 훈련이 한 번에 올라가요. 페이스는 선수마다 2000m 기록으로 따로 계산돼요.</p>
@@ -770,7 +791,11 @@ function wat(d,m,note){return ses(d,"water",{zone:"UT2",distance:m,rateLo:18,rat
 function bike(d,min,zone,sets,note){return ses(d,"bike",{zone:zone||"UT2",timeSec:min*60,sets:sets||null,note:note||"심박 존 유지, 케이던스 80–90rpm"});}
 const CIR="8종목 × 40초 운동/20초 휴식 × 3바퀴, 바퀴 사이 2분: 고블릿 스쿼트, 푸시업, 플랭크, 런지, 밴드 로우, 사이드 플랭크(좌우), 버피, 데드버그";
 const CIR_Y="8종목 × 30초 운동/30초 휴식 × 2–3바퀴 (맨몸): 스쿼트, 푸시업(힘들면 무릎), 플랭크, 런지, 밴드 로우, 사이드 플랭크, 점프 잭, 버드독";
-const WT={end:"근지구력: 레그프레스, 루마니안 데드리프트, 벤치풀, 벤치프레스, 코어 — 3세트 × 15–20회 (가볍게, 자세 우선)",
+const CORE="코어·부상 예방: 데드버그, 버드독, 사이드 플랭크, 코펜하겐 플랭크, 힙 브리지, 밴드 외회전 — 각 2–3세트";
+function core(d,slot){return ses(d,"circuit",{slot:slot||"오후",timeSec:25*60,sets:CORE,note:"허리·갈비뼈·어깨 부상 예방. 지치게 하지 말고 정확하게"});}
+const WT={base:"근력: 백스쿼트, 루마니안 데드리프트, 벤치풀, 벤치프레스 — 4세트 × 5–6회 (1RM 75–80%), 세트 사이 2–3분",
+  max:"최대 근력: 백스쿼트, 데드리프트, 벤치풀 — 4–5세트 × 3–5회 (1RM 85–90%), 세트 사이 3분, 총 40분 안쪽",
+  end:"근지구력: 레그프레스, 루마니안 데드리프트, 벤치풀, 벤치프레스, 코어 — 3세트 × 15–20회 (가볍게, 자세 우선)",
   str:"근력: 백스쿼트, 데드리프트, 벤치풀, 벤치프레스 — 4세트 × 5–6회 (1RM 80–85%), 코어 3세트",
   pow:"파워: 파워클린, 점프 스쿼트, 스피드 벤치풀 — 4세트 × 3–5회 빠르게 (1RM 40–60%), 세트 사이 충분히 휴식"};
 function cir(d,youth,slot){return ses(d,"circuit",{slot:slot||"오후",timeSec:(youth?30:40)*60,sets:youth?CIR_Y:CIR,note:youth?"자세가 무너지면 쉬기. 허리 통증 있으면 빼기":"자세가 무너지면 그 세트는 멈추기"});}
@@ -840,18 +865,18 @@ const PROGRAMS=[
     build:w=>{const f=[1,1.1,.8,1.15,1.25,.85][w],k=m=>Math.round(m*f/1000)*1000,mn=m=>Math.round(m*f/5)*5;return [
       ut(0,k(7000),"자세 먼저"),bike(1,mn(45)),itv(2,"UT1","3×8분 / 휴식 3분",20,22),bike(3,mn(30),"AT","4×4분 / 휴식 3분","무리하면 바로 멈추기"),bike(5,mn(60)),cir(0,true),cir(3,true)];}},
   {id:"elite24",name:"엘리트 시즌 24주",weeks:24,elite:true,
-    desc:"고등 상위권·대학·실업·국가대표 수준용 연간 시즌이에요. 기초기 10주 → 특수 준비기 8주 → 시합기 4주 → 테이퍼 2주. 훈련 시간의 약 80%를 UT2로, 3주 부하 + 1주 회복, 웨이트는 근지구력 → 근력 → 파워 순서. 주 10–11회(하루 2회). 중학생은 쓰지 마세요.",
+    desc:"고등 상위권·대학·실업·국가대표 수준용 연간 시즌이에요. 기초기 10주 → 특수 준비기 8주 → 시합기 4주 → 테이퍼 2주. 훈련 시간의 약 80%를 UT2로, 3주 부하 + 1주 회복, 웨이트는 저반복 고중량 근력 → 최대 근력 → 파워(시합기는 주 1회 유지), 서킷 대신 코어·부상 예방. 주 10–11회(하루 2회). 중학생은 쓰지 마세요.",
     phase:w=>w<10?"기초기":w<18?"특수 준비기":w<22?"시합기":"테이퍼",
     build:w=>{
       const f=[1,1.08,1.15,.7][w%4],k=m=>Math.round(m*f/1000)*1000,rec=w%4===3;
-      if(w<10)return [ut(0,k(18000)),wts(0,"end"),wat(1,k(16000)),pm(bike(1,Math.round(60*f/5)*5)),
-        itv(2,"UT1",rec?"2×20분 / 휴식 3분":"3×20분 / 휴식 3분",20,22),cir(2),ut(3,k(20000)),wts(3,"end"),
+      if(w<10)return [ut(0,k(18000)),wts(0,"base"),wat(1,k(16000)),pm(bike(1,Math.round(60*f/5)*5)),
+        itv(2,"UT1",rec?"2×20분 / 휴식 3분":"3×20분 / 휴식 3분",20,22),core(2),ut(3,k(20000)),wts(3,"base"),
         itv(4,"AT",rec?"3×8분 / 휴식 4분":"4×10분 / 휴식 4분",24,26),pm(ut(4,k(12000))),ut(5,k(24000),"롱 디스턴스. 대화 가능한 강도 유지")];
-      if(w<18){const test=w===17;return [ut(0,k(16000)),wts(0,"str"),itv(1,"TR",rec?"5×500m / 휴식 2분":"8×500m / 휴식 1분30초",30,32),pm(ut(1,k(12000))),
-        wat(2,k(16000),"기술: 리듬과 보트 런"),cir(2),itv(3,"AT",rec?"2×2000m / 휴식 5분":"3×2000m / 휴식 5분",26,28),wts(3,"str"),
+      if(w<18){const test=w===17;return [ut(0,k(16000)),wts(0,"max"),itv(1,"TR",rec?"5×500m / 휴식 2분":"8×500m / 휴식 1분30초",30,32),pm(ut(1,k(12000))),
+        wat(2,k(16000),"기술: 리듬과 보트 런"),core(2),itv(3,"AT",rec?"2×2000m / 휴식 5분":"3×2000m / 휴식 5분",26,28),wts(3,"max"),
         ut(4,k(18000)),pm(bike(4,45)),test?ses(5,"2k",{zone:"AN",distance:2000,note:"2000m 테스트. 워밍업 20분 이상"}):ut(5,k(20000),"마지막 2km 레이트 24")];}
       if(w<22){const test=w===19;return [ut(0,14000),wts(0,"pow"),itv(1,"AN","3×750m 레이스 페이스 / 휴식 6분",34,36),pm(ut(1,10000)),
-        wat(2,14000,"스타트·하이·스퍼트 연습"),itv(3,"TR","4×1000m / 휴식 4분",30,32),wts(3,"pow"),ut(4,14000),
+        wat(2,14000,"스타트·하이·스퍼트 연습"),itv(3,"TR","4×1000m / 휴식 4분",30,32),core(3),ut(4,14000),
         test?ses(5,"2k",{zone:"AN",distance:2000,note:"2000m 테스트 (시합 리허설)"}):itv(5,"AN","1000m + 500m 레이스 시뮬레이션 / 휴식 8분",34,38)];}
       return PROGRAMS.find(x=>x.id==="taper2").build(w-22);}},
   {id:"taper2",name:"시합 전 테이퍼 2주",weeks:2,desc:"시합 2주 전부터 양은 줄이고 강도는 유지해요. 2주차 토요일이 시합이에요.",
@@ -1694,6 +1719,124 @@ function renderMeFeedback(a){
     :list.length?list.slice(0,30).map(f=>fbCard(f,"history")):[el("p",{class:"empty",text:"아직 받은 피드백이 없어요."})]));
 }
 
+// =============== 대회 일정으로 시즌 짜기 ===============
+const PRIO={A:{label:"가장 중요",taper:14,rec:3},B:{label:"중요",taper:5,rec:2},C:{label:"연습 경기",taper:1,rec:1}};
+const dayDiff=(a,b)=>Math.round((parseYmd(a)-parseYmd(b))/864e5);
+const SEASON_KINDS={team:[["row-y","조정 · 중등부 (1000m)"],["row-h","조정 · 고등·일반 (2000m)"],["row-e","조정 · 엘리트 (2000m)"]],
+  solo:[["hyrox","하이록스"],["row-solo","로잉머신 2000m"]]};
+function hxWeek(phase,idx){
+  const rec=idx%4===3,f=rec?.75:1,mn=m=>Math.round(m*f/5)*5;
+  const run=(d,m,note)=>ses(d,"run",{zone:"UT2",timeSec:mn(m)*60,note:note||"대화할 수 있는 속도"});
+  const st=(d,sets,m)=>ses(d,"circuit",{slot:"오후",timeSec:m*60,sets,note:"하이록스 스테이션 연습"});
+  if(phase==="기초기")return [run(0,40),ses(1,"ut2",{zone:"UT2",timeSec:mn(30)*60,rateLo:20,rateHi:22}),itv(2,"AT",rec?"3×5분 로우 또는 스키 / 휴식 2분":"4×5분 로우 또는 스키 / 휴식 2분",24,26),
+    wts(3,"base","오전"),st(4,"스테이션 기술 (가볍게, 자세 위주): 월볼 4×20, 샌드백 런지 4×20걸음, 버피 브로드 점프 3×10, 파머스 캐리 4×50m",40),run(5,60,"롱런. 대화할 수 있는 속도")];
+  if(phase==="특수 준비기")return [itv(0,"AT",rec?"4×1km 레이스 페이스 / 휴식 1분 30초":"6×1km 레이스 페이스 / 휴식 1분 30초",0,0,"러닝 인터벌"),
+    itv(1,"AT",rec?"3×1000m 로우 / 휴식 3분":"4×1000m 로우 / 휴식 3분",26,28),wts(2,"max","오전"),
+    itv(3,"AT",rec?"2×(1km 러닝 + 1000m 로우) / 휴식 3분":"3×(1km 러닝 + 1000m 로우) / 휴식 3분",26,30,"달리고 바로 타는 브릭"),
+    st(4,"하프 시뮬레이션: 1km 러닝 + 스키 1000m + 1km 러닝 + 월볼 50 + 1km 러닝 + 로우 1000m + 1km 러닝 + 런지 50m",50),run(5,mn(60))];
+  return [itv(0,"TR","4×1km 레이스 페이스 / 휴식 1분",0,0,"러닝 인터벌"),itv(1,"TR","3×1000m 로우 레이스 페이스 / 휴식 2분",28,30),wts(2,"pow","오전"),
+    itv(3,"AT","2×(1km 러닝 + 1000m 스키 + 1km 러닝 + 1000m 로우) / 휴식 4분",26,30,"대회 순서대로 지친 상태 연습"),run(5,45)];
+}
+function seasonWeek(kind,phase,idx){
+  const P=id=>PROGRAMS.find(x=>x.id===id);
+  if(kind==="hyrox")return hxWeek(phase,idx);
+  if(kind==="row-y")return phase==="기초기"?P("youth4").build(idx%4):phase==="특수 준비기"?P("youth6").build(2+idx%2):P("youth6").build(4);
+  if(kind==="row-e")return phase==="기초기"?P("elite24").build(idx%10):phase==="특수 준비기"?P("elite24").build(10+idx%7):P("elite24").build(20+idx%2);
+  return phase==="기초기"?P("base4").build(idx%4):phase==="특수 준비기"?P("race6").build(2+idx%2):P("race6").build(4);
+}
+function scaleSes(x,f,tag){x=Object.assign({},x);
+  if(x.timeSec&&!TEST_DIST[x.type])x.timeSec=Math.max(600,Math.round(x.timeSec*f/300)*300);
+  if(x.distance&&!TEST_DIST[x.type])x.distance=Math.max(2000,Math.round(x.distance*f/1000)*1000);
+  if(x.sets&&x.zone&&x.zone!=="UT2"&&x.type!=="circuit"&&x.type!=="weights")x.sets+=" (세트 1개 줄이기)";
+  x.note=tag+(x.note?" · "+x.note:"");return x;}
+function lightSes(kind,d){return kind==="hyrox"?ses(d,"run",{zone:"UT2",timeSec:1200,note:"대회 전날: 조깅 20분 + 스트라이드 4×20초. 일찍 자기"})
+  :ses(d,"ut2",{zone:"UT2",timeSec:1200,rateLo:18,rateHi:20,note:"대회 전날: 가볍게 20분 + 스타트 3회. 일찍 자기"});}
+function sharpSes(kind,d){return kind==="hyrox"?itv(d,"AT","2×(1km 러닝 + 500m 로우) 레이스 페이스 / 휴식 3분",26,30,"테이퍼: 짧고 날카롭게")
+  :itv(d,"TR","3×500m 레이스 페이스 / 휴식 3분",32,34,"테이퍼: 짧고 날카롭게");}
+function genSeason(kind,start,races){
+  races=races.filter(r=>r.date&&r.date>=start).sort((a,b)=>a.date.localeCompare(b.date));
+  if(!races.length)return {err:"시작일 이후의 대회를 하나 이상 넣어주세요."};
+  const last=races[races.length-1].date,m0=mondayOf(start),out=[];let prevPhase=null,idx=0;
+  const solo=kind==="hyrox"||kind==="row-solo";
+  for(let w=0;addDays(m0,w*7)<=last;w++){
+    const ws=addDays(m0,w*7);const next=races.find(r=>r.date>=ws);if(!next)break;
+    const wk=Math.floor(dayDiff(next.date,ws)/7);const phase=wk>=10?"기초기":wk>=5?"특수 준비기":"시합기";
+    idx=phase===prevPhase?idx+1:0;prevPhase=phase;
+    for(let x of seasonWeek(kind,phase,idx)){
+      const date=addDays(ws,x.d);if(date<start||date>last)continue;
+      const month=parseYmd(date).getMonth();
+      if(x.type==="water"&&(solo||month===11||month<=1))x=solo?ses(x.d,"ut2",{zone:"UT2",distance:x.distance,rateLo:18,rateHi:22,note:x.note}):bike(x.d,kind==="row-y"?45:60,"UT2",null,"동계: 수상 대신 실내 바이크");
+      out.push(Object.assign({},x,{date,phase,week:w+1}));
+    }
+  }
+  // 대회 주변 조정
+  const res=[];
+  for(const x of out){
+    if(races.some(r=>r.date===x.date))continue;
+    const before=races.map(r=>({r,d:dayDiff(r.date,x.date)})).filter(o=>o.d>0&&o.d<=PRIO[o.r.prio].taper).sort((a,b)=>a.d-b.d)[0];
+    const after=races.map(r=>({r,d:dayDiff(x.date,r.date)})).filter(o=>o.d>0&&o.d<=PRIO[o.r.prio].rec).sort((a,b)=>a.d-b.d)[0];
+    const gym=typeOf(x.type).gym;
+    if(before&&before.d===1){if(!res.some(y=>y.date===x.date&&y.light))res.push(Object.assign(lightSes(kind,0),{date:x.date,phase:"테이퍼",week:x.week,light:true}));continue;}
+    if(after){if(gym||(x.zone&&x.zone!=="UT2"))continue;if(res.some(y=>y.date===x.date))continue;res.push(Object.assign(scaleSes(x,.5,"대회 후 회복: 아주 가볍게"),{phase:"회복"}));continue;}
+    if(before){const near=before.d<=7||before.r.prio!=="A";
+      if(gym){if(near||x.type==="circuit")continue;res.push(Object.assign({},x,{phase:"테이퍼",sets:WT.pow,note:"테이퍼: 가볍고 빠르게, 세트 절반"}));continue;}
+      if(x.zone&&x.zone!=="UT2"&&near){if(res.some(y=>y.date===x.date&&y.sharp))continue;res.push(Object.assign(sharpSes(kind,0),{date:x.date,phase:"테이퍼",week:x.week,sharp:true}));continue;}
+      res.push(Object.assign(scaleSes(x,near?.55:.75,"테이퍼"),{phase:"테이퍼"}));continue;}
+    res.push(x);
+  }
+  for(const r of races)res.push({date:r.date,slot:"오전",type:"free",title:"대회: "+(r.name||"대회"),note:PRIO[r.prio].label+" 대회. 워밍업 루틴대로",phase:"대회"});
+  res.sort((a,b)=>a.date.localeCompare(b.date)||"오전오후저녁".indexOf(a.slot)-"오전오후저녁".indexOf(b.slot));
+  return {plans:res.map(({d,light,sharp,...rest})=>rest),races};
+}
+// ---- UI ----
+let SS={races:[]},ssT=null;
+try{const v=JSON.parse(localStorage.getItem("rn-season")||"null");if(v&&Array.isArray(v.races))SS=v;}catch(e){}
+function ssSave(){try{localStorage.setItem("rn-season",JSON.stringify(SS));}catch(e){}}
+function renderSeason(){
+  const kinds=SEASON_KINDS[S.solo?"solo":"team"];const ks=$("ssKind");
+  if(!kinds.some(k=>k[0]===SS.kind))SS.kind=kinds[S.solo?0:1][0];
+  ks.replaceChildren(...kinds.map(([v,l])=>el("option",{value:v,text:l})));ks.value=SS.kind;
+  if(!SS.start){const m=mondayOf(today());SS.start=m===today()?m:addDays(m,7);}$("ssStart").value=SS.start;
+  if(!SS.races.length)SS.races=[{date:"",name:"",prio:"A"}];
+  $("ssRaces").replaceChildren(...SS.races.map((r,i)=>el("div",{class:"race-row"},
+    el("input",{type:"date",value:r.date,"aria-label":"대회 날짜",onchange:e=>{r.date=e.target.value;ssSave();ssPreview();}}),
+    el("input",{value:r.name,placeholder:S.solo?"예: 하이록스 서울":"예: 전국체전",maxlength:"30","aria-label":"대회 이름",oninput:e=>{r.name=e.target.value;ssSave();clearTimeout(ssT);ssT=setTimeout(ssPreview,500);}}),
+    (()=>{const sel=el("select",{"aria-label":"중요도",onchange:e=>{r.prio=e.target.value;ssSave();ssPreview();}},...Object.entries(PRIO).map(([k,v])=>el("option",{value:k,text:k+" · "+v.label})));sel.value=r.prio;return sel;})(),
+    el("button",{class:"del",type:"button","aria-label":"대회 삭제",onclick:()=>{SS.races.splice(i,1);ssSave();renderSeason();}},"삭제"))));
+  ssPreview();
+}
+function ssPreview(){
+  const g=genSeason(SS.kind,SS.start,SS.races);const tb=$("ssPreview");
+  if(g.err){tb.replaceChildren(el("tr",null,el("td",{colspan:"4",class:"empty",text:g.err})));$("ssApply").disabled=true;$("ssSummary").textContent="";return;}
+  $("ssApply").disabled=false;
+  const byW={};for(const p of g.plans){const w=mondayOf(p.date);(byW[w]=byW[w]||[]).push(p);}
+  const rows=Object.keys(byW).sort().map(w=>{const ps=byW[w];const ph=[...new Set(ps.map(p=>p.phase))].filter(x=>x!=="대회");
+    const race=ps.filter(p=>p.title).map(p=>p.title.replace("대회: ",""));
+    const key=ps.filter(p=>!p.title&&p.zone&&p.zone!=="UT2"&&p.sets&&p.type!=="weights").slice(0,2).map(p=>p.zone+" "+p.sets);
+    return el("tr",null,el("td",{class:"m",text:mmdd(w)}),el("td",{text:ph.join("·")}),el("td",{text:race.join(", ")||"",style:"color:var(--buoy);font-weight:700"}),
+      el("td",{text:(ps.filter(p=>!p.title).length)+"회 · "+key.join(", "),style:"white-space:normal;min-width:200px"}));});
+  tb.replaceChildren(...rows);
+  $("ssSummary").textContent=mmdd(SS.start)+"부터 "+mmdd(g.races[g.races.length-1].date)+"까지 "+Object.keys(byW).length+"주, 세션 "+g.plans.filter(p=>!p.title).length+"개, 대회 "+g.races.length+"개";
+}
+async function ssApply(){
+  if(!S.live){msg("ssMsg","저장 기능을 쓸 수 없는 화면이에요.","err");return;}
+  const g=genSeason(SS.kind,SS.start,SS.races);if(g.err){msg("ssMsg",g.err,"err");return;}
+  const main=g.races.find(r=>r.prio==="A")||g.races[0];
+  const name="대회 일정: "+(main.name||"시즌")+" ("+SEASON_KINDS[S.solo?"solo":"team"].find(k=>k[0]===SS.kind)[1]+")";
+  const pid="season-"+Date.now().toString(36);$("ssApply").disabled=true;
+  try{for(let i=0;i<g.plans.length;i++){msg("ssMsg","올리는 중... "+(i+1)+"/"+g.plans.length,"");
+      await S.db.collection("plans").doc().set(Object.assign({},g.plans[i],{programId:pid,programName:name,createdAt:Date.now()+i,by:S.me||null}));}
+    msg("ssMsg","시즌 계획을 올렸어요. 아래 계획에서 주별로 볼 수 있어요. 일정이 바뀌면 위 '훈련 프로그램'에서 이 계획을 삭제하고 다시 만들면 돼요.","ok");
+    S.week=Math.round((parseYmd(mondayOf(SS.start))-parseYmd(mondayOf(today())))/6048e5);renderPlans();}
+  catch(e){msg("ssMsg",errText(e)+" 일부만 올라갔다면 '프로그램 삭제' 후 다시 해주세요.","err");}
+  $("ssApply").disabled=false;
+}
+$("ssToggle").onclick=()=>{$("ssForm").hidden=!$("ssForm").hidden;if(!$("ssForm").hidden)renderSeason();};
+$("ssKind").addEventListener("change",e=>{SS.kind=e.target.value;ssSave();ssPreview();});
+$("ssStart").addEventListener("change",e=>{SS.start=e.target.value;ssSave();ssPreview();});
+$("ssAdd").onclick=()=>{const lastD=SS.races.filter(r=>r.date).map(r=>r.date).sort().pop();SS.races.push({date:lastD?addDays(lastD,28):"",name:"",prio:"B"});ssSave();renderSeason();};
+$("ssApply").onclick=ssApply;
+
 // =============== 공유 카드 ===============
 const TEST_DIST={"500":500,"1k":1000,"2k":2000,"5k":5000,"6k":6000};
 function pbCheck(rec){
@@ -2092,7 +2235,7 @@ function startApp(m){
     S.prog=PROGRAMS.find(x=>x.solo).id;if(!TYPES.some(t=>t.id===S.type&&SOLO_TYPES.includes(t.id))){S.type="free";}
     applyType();renderTypes();}
   $("adminBtn").hidden=!m.is_admin;
-  $("addAthleteBtn").hidden=!coach;$("tabManage").hidden=!coach;if(!coach&&S.tab==="manage")setTab("log");$("planAddToggle").hidden=!coach;$("progToggle").hidden=!coach;
+  $("addAthleteBtn").hidden=!coach;$("tabManage").hidden=!coach;if(!coach&&S.tab==="manage")setTab("log");$("planAddToggle").hidden=!coach;$("progToggle").hidden=!coach;$("ssPanel").hidden=!coach;
   downloads=true;S.db=makeDB();S.live=true;
   const db=S.db;
   const loading=setTimeout(()=>msg("msg","팀 기록을 아직 불러오지 못했어요. 인터넷 연결을 확인해 주세요.","err"),10000);
