@@ -230,6 +230,14 @@ textarea{resize:vertical;line-height:1.5}
 .stat.click{cursor:pointer}.stat.click:hover{border-color:var(--lake)}
 .race-row{display:grid;grid-template-columns:150px minmax(0,1fr) 130px auto;gap:8px;align-items:center}
 @media (max-width:520px){.race-row{grid-template-columns:1fr 1fr}.race-row input:nth-child(2){grid-column:1/-1;order:-1}}
+.recitem{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;cursor:pointer;width:100%}
+.recitem:hover{border-color:var(--lake)}
+.recitem .l{min-width:0}.recitem .l b{display:block;font-size:15px}.recitem .l small{color:var(--muted);font-size:12px}
+.recitem .r{text-align:right;font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.recitem .r b{display:block;font-size:16px}.recitem .r small{color:var(--muted);font-size:12px}
+#tbody tr{cursor:pointer}#tbody tr:hover td{background:var(--lake-soft)}
+.recdl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px}
+.recdl dt{color:var(--muted)}.recdl dd{margin:0;font-family:var(--f-mono);overflow-wrap:anywhere}
 .weeknav{display:flex;align-items:center;gap:8px}
 .weeknav .secondary{padding:5px 10px}
 .weeknav b{font-family:var(--f-mono);font-size:14px;white-space:nowrap}
@@ -552,6 +560,11 @@ textarea{resize:vertical;line-height:1.5}
       <div class="chips sm"><button class="chip" type="button" id="shareWeekBtn">이번 주 요약 공유 카드</button><span class="note" style="align-self:center">기록 카드를 누르면 그 기록으로 카드를 만들어요.</span></div>
     </section>
     <section class="panel">
+      <div class="head-row"><h2>최근 기록</h2><span class="lbl">누르면 수정·공유·삭제</span></div>
+      <div class="stack" id="meRecent" style="gap:8px"></div>
+      <button class="ghost" id="meMore" type="button" hidden style="padding:10px">더 보기</button>
+    </section>
+    <section class="panel">
       <div class="head-row"><h2 id="testTitle">2000m 기록 변화</h2><span class="lbl">위로 갈수록 빠름</span></div>
       <div id="me2k"></div>
     </section>
@@ -740,6 +753,18 @@ textarea{resize:vertical;line-height:1.5}
       <div id="srTally"></div>
       <div class="tablebox"><table><thead><tr><th>날짜</th><th>이긴 선수</th><th>진 선수</th><th>차이</th><th></th></tr></thead><tbody id="srBody"></tbody></table></div>
     </section>
+  </div>
+  <div class="modal" id="recModal" hidden role="dialog" aria-modal="true" aria-labelledby="recTitle">
+    <div class="sheet">
+      <div class="head-row"><h2 id="recTitle">기록</h2><button class="linkbtn" id="recClose" type="button">닫기</button></div>
+      <dl class="recdl" id="recBody"></dl>
+      <div class="stack" style="gap:8px">
+        <button class="primary" id="recEdit" type="button">수정하기</button>
+        <button class="secondary" id="recShare" type="button" style="padding:12px">공유 카드 만들기</button>
+        <button class="secondary" id="recDel" type="button" style="padding:12px;border-color:var(--bad);color:var(--bad)">삭제</button>
+      </div>
+      <p class="note" id="recNote"></p>
+    </div>
   </div>
   <div class="modal" id="shareModal" hidden role="dialog" aria-modal="true" aria-labelledby="shareTitle">
     <div class="sheet">
@@ -1133,13 +1158,58 @@ async function saveRecord(){
     if(!ty.dist)$("dist").value="";
     ["rate","hr","hr1","hr2","weight","painNote","power","rpe","gymNote"].forEach(id=>$(id).value="");
     S.feel=0;S.pain.clear();renderFeel();renderPain();setPlan(null);
-    if(editing){exitEdit(true);setTab("board");}
+    if(editing){exitEdit(true);setTab(S.solo&&S.editFrom==="board"?"me":S.editFrom||"board");}
   }catch(e){msg("msg",errText(e),"err");}
   preview();
 }
 // ---- 기록 수정 ----
 const canEditRec=r=>!S.demo&&S.live&&(S.role==="coach"||r.by===S.me);
+// ---- 기록 눌렀을 때: 수정·공유·삭제 ----
+function recMain(r){const ty=typeOf(r.type);
+  if(r.type==="30m"&&r.distance)return [r.distance.toLocaleString()+"m","30분"];
+  if(ty.run&&r.distance)return [(r.distance/1000)+"km",fmtTime(r.timeSec/(r.distance/1000),0)+"/km"];
+  if(ty.bike||ty.gym)return [fmtTime(r.timeSec,0),r.power?r.power+"W":r.rpe?"RPE "+r.rpe:""];
+  if(TEST_DIST[r.type]||r.type==="ski")return [fmtTime(r.timeSec),r.distance?fmtTime(split(r.timeSec,r.distance))+"/500m":""];
+  return [r.distance?r.distance.toLocaleString()+"m":fmtTime(r.timeSec,0),r.distance&&r.timeSec?fmtTime(split(r.timeSec,r.distance))+"/500m":""];}
+let recCur=null,recDelArmed=false;
+function openRec(r){
+  if(S.demo){return;}
+  recCur=r;recDelArmed=false;$("recDel").textContent="삭제";
+  $("recTitle").textContent=(S.solo&&r.type==="free"?"로잉":typeLabel(r))+" · "+mmdd(r.date);
+  const ty=typeOf(r.type),rows=[["선수",nameOf(r)],["날짜",r.date],["거리",r.distance?r.distance.toLocaleString()+"m":null],["시간",r.timeSec?fmtTime(r.timeSec):null],
+    ["페이스",ty.run&&r.distance?fmtTime(r.timeSec/(r.distance/1000),0)+"/km":(!ty.bike&&!ty.gym&&r.distance)?fmtTime(split(r.timeSec,r.distance))+"/500m":null],
+    ["와트",ty.bike?(r.power?r.power+"W":null):(!ty.gym&&!ty.water&&!ty.run&&r.distance)?Math.round(watts(r.timeSec,r.distance))+"W":null],
+    [ty.bike||ty.run?"케이던스":"레이트",r.rate],["평균 심박",r.hr],["전반/후반 심박",r.hr1||r.hr2?(r.hr1||"-")+" / "+(r.hr2||"-"):null],["RPE",r.rpe],
+    ["칼로리",kcalOf(r)?"약 "+kcalOf(r)+"kcal":null],["보트",r.boat],["컨디션",r.feel?FEEL_LABEL[r.feel]:null],["체중",r.weight?r.weight+"kg":null],
+    ["아픈 곳",r.pain&&r.pain.length?r.pain.join(", ")+(r.painNote?" · "+r.painNote:""):null],["내용",r.gymNote]].filter(x=>x[1]!=null&&x[1]!=="");
+  $("recBody").replaceChildren(...rows.flatMap(([k,v])=>[el("dt",{text:k}),el("dd",{text:String(v)})]));
+  const can=canEditRec(r);$("recEdit").hidden=!can;$("recDel").hidden=!can;
+  $("recNote").textContent=can?"":"코치가 대신 쓴 기록이라 코치만 고치거나 지울 수 있어요.";
+  $("recModal").hidden=false;
+}
+function closeRec(){$("recModal").hidden=true;recCur=null;}
+$("recClose").onclick=closeRec;
+$("recModal").addEventListener("click",e=>{if(e.target.id==="recModal")closeRec();});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("recModal").hidden)closeRec();});
+$("recEdit").onclick=()=>{const r=recCur;closeRec();if(r)editRecord(r);};
+$("recShare").onclick=()=>{const r=recCur;closeRec();if(r)openShare({kind:"record",rec:r,pb:null});};
+$("recDel").onclick=async()=>{const r=recCur;if(!r)return;
+  if(!recDelArmed){recDelArmed=true;$("recDel").textContent="정말 삭제할까요? 한 번 더 누르세요";return;}
+  $("recDel").disabled=true;try{await S.db.collection("records").doc(r.id).delete();closeRec();msg("msg","기록을 삭제했어요.","ok");}catch(e){$("recNote").textContent=errText(e);}
+  $("recDel").disabled=false;};
+let recentN=10;
+function renderRecent(a,mine){
+  const box=$("meRecent");
+  if(S.demo||!a){box.replaceChildren(el("p",{class:"empty",text:"기록을 저장하면 여기에 쌓여요. 누르면 수정할 수 있어요."}));$("meMore").hidden=true;return;}
+  const list=mine.slice().sort((x,y)=>y.date.localeCompare(x.date)||y.createdAt-x.createdAt);
+  box.replaceChildren(...(list.length?list.slice(0,recentN).map(r=>{const [m1,m2]=recMain(r);
+    return el("button",{class:"recitem",type:"button",onclick:()=>openRec(r)},
+      el("div",{class:"l"},el("b",{text:S.solo&&r.type==="free"?"로잉":typeLabel(r)}),el("small",{text:mmdd(r.date)+(r.rpe?" · RPE "+r.rpe:"")+(r.hr?" · 심박 "+r.hr:"")})),
+      el("div",{class:"r"},el("b",{text:m1}),el("small",{text:m2})));}):[el("p",{class:"empty",text:"아직 기록이 없어요."})]));
+  $("meMore").hidden=list.length<=recentN;
+}
 function editRecord(r){
+  S.editFrom=S.tab==="log"?"board":S.tab;
   setTab("log");
   S.editId=r.id;
   if(S.athletes.some(a=>a.id===r.athleteId)){$("athlete").value=r.athleteId;}
@@ -1516,6 +1586,7 @@ function renderMe(){
     mine.length?el("div",{class:"legend"},...series.map(s=>el("span",null,el("i",{style:"background:"+s.color}),s.name))):"",
     mine.length&&unit==="km"?el("p",{class:"note",text:"바이크·서킷·웨이트는 거리가 없어서 '시간 분'에서만 보여요. 동계에는 시간으로 보는 걸 추천해요."}):"");
   renderMeFeedback(a);
+  renderRecent(a,mine);
   // load (session RPE)
   const lg=weeks.map(w=>({label:mmdd(w),v:{}}));let unk=0;
   for(const r of mine){const i=weeks.indexOf(weekStart(r.date));if(i<0)continue;if(!r.rpe||!r.timeSec){unk++;continue;}lg[i].v.load=(lg[i].v.load||0)+r.rpe*r.timeSec/60;}
@@ -1574,7 +1645,7 @@ function renderBoard(){
   $("filter").replaceChildren(el("button",{class:"chip",type:"button","aria-pressed":String(S.filter==="all"),onclick:()=>{S.filter="all";renderBoard();}},"전체"),
     ...BOARD_FILTER.map(id=>el("button",{class:"chip",type:"button","aria-pressed":String(S.filter===id),onclick:()=>{S.filter=id;renderBoard();}},typeOf(id).label)));
   const rows=records.filter(r=>S.filter==="all"||r.type===S.filter).sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt-a.createdAt).slice(0,300);
-  $("tbody").replaceChildren(...(rows.length?rows.map(r=>el("tr",null,el("td",{class:"m",text:mmdd(r.date)}),el("td",{text:S.demo?r.athleteName:nameOf(r)}),el("td",{text:typeLabel(r)}),
+  $("tbody").replaceChildren(...(rows.length?rows.map(r=>el("tr",{onclick:e=>{if(!e.target.closest("button"))openRec(r);}},el("td",{class:"m",text:mmdd(r.date)}),el("td",{text:S.demo?r.athleteName:nameOf(r)}),el("td",{text:typeLabel(r)}),
       el("td",{class:"m",text:r.distance||"-"}),el("td",{class:"m",text:fmtTime(r.timeSec)}),el("td",{class:"m",text:r.type==="bike"||!r.distance?"-":r.type==="run"?fmtTime(r.timeSec/(r.distance/1000),0)+"/km":fmtTime(split(r.timeSec,r.distance))}),
       el("td",{class:"m",text:r.type==="bike"?(r.power||"-"):r.type==="water"||r.type==="run"||!r.distance?"-":Math.round(watts(r.timeSec,r.distance))}),el("td",{class:"m",text:r.rpe?"RPE "+r.rpe:r.rate||"-"}),el("td",{class:"m",text:r.hr||"-"}),
       el("td",null,el("span",{class:"pill p"+(r.feel||0),text:FEEL_LABEL[r.feel||0]})),
@@ -1966,6 +2037,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")$("shareModal").hidd
 $("shareName").addEventListener("change",renderShare);
 $("shareSave").onclick=()=>{if(!shareState||!shareState.url)return;const a=document.createElement("a");a.href=shareState.url;a.download=shareName();document.body.append(a);a.click();a.remove();};
 $("shareNative").onclick=async()=>{try{await navigator.share({files:[new File([shareState.blob],shareName(),{type:"image/png"})],title:"로잉노트 기록"});}catch(e){}};
+$("meMore").onclick=()=>{recentN+=20;renderMe();};
 $("shareWeekBtn").onclick=()=>{const {athletes}=D();const a=athletes.find(x=>x.id===$("meAthlete").value);if(!a)return;if(S.demo){alert("예시 데이터로는 카드를 만들 수 없어요. 기록을 저장한 뒤 해보세요.");return;}openShare({kind:"week",athlete:a});};
 
 // =============== 선수 관리 ===============
