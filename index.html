@@ -76,6 +76,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
 input,select,textarea{font:500 16px var(--f-text);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;width:100%;min-width:0}
 input.mono{font-family:var(--f-mono)}
+.tsplit{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;gap:6px;align-items:center}
+.tsplit span{font-size:13px;color:var(--muted)}
+.tsplit input{padding-left:8px;padding-right:8px;text-align:center}
 .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media (max-width:460px){.row{grid-template-columns:1fr 1fr}.row>.field:last-child:nth-child(odd){grid-column:1/-1}}
@@ -411,7 +414,7 @@ textarea{resize:vertical;line-height:1.5}
 
       <div class="row">
         <div class="field"><label class="lbl" for="dist" id="lblDist">거리 (m)</label><input id="dist" class="mono" inputmode="numeric" placeholder="2000"></div>
-        <div class="field"><label class="lbl" for="time">시간</label><input id="time" class="mono" inputmode="decimal" placeholder="6:58.4"></div>
+        <div class="field"><label class="lbl" for="tMin">시간</label><div class="tsplit"><input id="tMin" class="mono" inputmode="numeric" pattern="[0-9]*" placeholder="6" aria-label="분" maxlength="3"><span>분</span><input id="tSec" class="mono" inputmode="decimal" placeholder="58.4" aria-label="초" maxlength="4"><span>초</span></div><input id="time" type="hidden"></div>
         <div class="field"><label class="lbl" for="rate" id="lblRate">평균 레이트 (spm)</label><input id="rate" class="mono" inputmode="numeric" placeholder="32"></div>
         <div class="field tipwrap"><span class="lblrow"><label class="lbl" for="rpe">운동 자각도 RPE (1–10)</label><button class="q" type="button" aria-describedby="tipRpe" aria-label="RPE 설명">?</button><span class="tip" role="tooltip" id="tipRpe"><b>RPE</b>는 운동이 얼마나 힘들었는지 스스로 매기는 점수예요. 심박계가 없어도 강도를 관리할 수 있어요.<br><br><b>1–2</b> 아주 쉬움 · 편하게 수다 가능<br><b>3–4</b> 쉬움 (존2) · 문장으로 대화 가능<br><b>5–6</b> 조금 힘듦 · 짧은 문장만<br><b>7–8</b> 힘듦 (AT·TR) · 몇 단어만<br><b>9–10</b> 최대 (레이스) · 말 못 함<br><br>운동 전체를 떠올리고 끝나고 30분 안에 적어요.</span></span><input id="rpe" class="mono" inputmode="numeric" placeholder="4"></div>
         <div class="field gymOnly" hidden><label class="lbl" for="gymNote">한 내용 (선택)</label><input id="gymNote" maxlength="80" placeholder="예: 3바퀴, 스쿼트 20kg"></div>
@@ -1019,8 +1022,27 @@ function applyType(){
   if(t.bike){d.placeholder="20000";tm.placeholder="1:00:00";$("rate").placeholder="85";}
   if(t.run){$("lblRate").textContent="평균 케이던스 (spm, 선택)";d.placeholder="5000";tm.placeholder="27:30";$("rate").placeholder="170";}
   if(t.ski){d.placeholder="1000";tm.placeholder="4:10.0";$("rate").placeholder="40";}
+  syncTimeUI();
   renderZoneHint();
 }
+// ---- 시간: 분/초 두 칸 (휴대폰 숫자 키패드에 ':' 가 없어서) ----
+let tSyncing=false;
+function secParts(total){if(!(total>0))return ["",""];let m=Math.floor(total/60),sc=Math.round((total-m*60)*10)/10;if(sc>=60){m++;sc-=60;}
+  return [String(m),Number.isInteger(sc)?String(sc).padStart(2,"0"):sc.toFixed(1).padStart(4,"0")];}
+function syncTimeUI(){
+  const tm=$("time"),ph=secParts(parseTime(tm.placeholder));$("tMin").placeholder=ph[0]||"0";$("tSec").placeholder=ph[1]||"00";
+  $("tMin").readOnly=$("tSec").readOnly=tm.readOnly;
+  if(tSyncing)return;const v=secParts(parseTime(tm.value));$("tMin").value=v[0];$("tSec").value=v[1];
+}
+function timeFromFields(){
+  const mi=$("tMin").value.trim(),se=$("tSec").value.trim().replace(",",".");
+  tSyncing=true;
+  if(!mi&&!se)$("time").value="";
+  else{const total=(Number(mi)||0)*60+(Number(se)||0);$("time").value=total>0?fmtTime(total):"";}
+  tSyncing=false;preview();
+}
+(function(){const tm=$("time"),dsc=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value");
+  Object.defineProperty(tm,"value",{configurable:true,get(){return dsc.get.call(this);},set(v){dsc.set.call(this,v);if(!tSyncing)syncTimeUI();}});})();
 function renderFeel(){
   $("feel").replaceChildren(...FEEL.map(([v,l])=>el("button",{type:"button","aria-pressed":String(S.feel===v),onclick:()=>{S.feel=S.feel===v?0:v;renderFeel();}},el("b",{text:v}),l)));
 }
@@ -2051,6 +2073,8 @@ document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>setTab(b.data
 $("addAthleteBtn").onclick=()=>{$("addRow").hidden=!$("addRow").hidden;if(!$("addRow").hidden)$("newName").focus();};
 $("saveAthlete").onclick=addAthlete;$("newName").addEventListener("keydown",e=>{if(e.key==="Enter")addAthlete();});
 ["dist","time","rate","power","rpe"].forEach(id=>$(id).addEventListener("input",preview));
+["tMin","tSec"].forEach(id=>$(id).addEventListener("input",timeFromFields));
+$("tMin").addEventListener("keydown",e=>{if(e.key===":"||e.key==="."){e.preventDefault();$("tSec").focus();}});
 $("athlete").addEventListener("change",()=>{setSel($("athlete").value);$("maxRow").hidden=true;preview();renderZoneHint();renderGuide();});
 $("meAthlete").addEventListener("change",()=>{setSel($("meAthlete").value);$("meSet").hidden=true;if(S.athletes.some(a=>a.id===S.sel))$("athlete").value=S.sel;renderMe();renderZoneHint();renderGuide();preview();});
 $("saveMax").onclick=saveMax;$("saveBtn").onclick=saveRecord;$("exportBtn").onclick=exportCsv;
