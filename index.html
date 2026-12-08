@@ -238,6 +238,9 @@ textarea{resize:vertical;line-height:1.5}
 #tbody tr{cursor:pointer}#tbody tr:hover td{background:var(--lake-soft)}
 .recdl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px}
 .recdl dt{color:var(--muted)}.recdl dd{margin:0;font-family:var(--f-mono);overflow-wrap:anywhere}
+.subchips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding-left:10px;border-left:3px solid var(--lake-soft)}
+.subchips .lbl{margin-right:4px}
+.subchips .chip{padding:6px 12px;font-size:13px}
 .weeknav{display:flex;align-items:center;gap:8px}
 .weeknav .secondary{padding:5px 10px}
 .weeknav b{font-family:var(--f-mono);font-size:14px;white-space:nowrap}
@@ -406,6 +409,8 @@ textarea{resize:vertical;line-height:1.5}
       <div class="field">
         <span class="lbl">종목</span>
         <div class="chips" id="types"></div>
+        <div class="subchips" id="typeKind" hidden></div>
+        <div class="subchips" id="typeTest" hidden></div>
       </div>
 
       <div class="field" id="boatBox" hidden>
@@ -800,7 +805,7 @@ const TYPES=[
   {id:"run",label:"러닝",run:true},
   {id:"circuit",label:"서킷",gym:true},
   {id:"weights",label:"웨이트",gym:true},
-  {id:"free",label:"자유 기록"}
+  {id:"free",label:"에르고"}
 ];
 const BOATS=["1x","2x","2-","4x","4-","4+","8+"];
 const FEEL=[[1,"최악"],[2,"별로"],[3,"보통"],[4,"좋음"],[5,"최고"]];
@@ -1000,7 +1005,7 @@ function demo(){
 }
 
 // ---- 상태 ----
-const S={tab:"log",type:"2k",feel:0,pain:new Set(),planId:null,athletes:[],records:[],plans:[],seatraces:[],live:false,demo:true,filter:"all",db:null,me:null,sel:null,
+const S={tab:"log",type:"free",feel:0,pain:new Set(),planId:null,athletes:[],records:[],plans:[],seatraces:[],live:false,demo:true,filter:"all",db:null,me:null,sel:null,
   crew:{size:4,A:new Set(),B:new Set()},week:0,prog:PROGRAMS[0].id};
 let downloads=null,sampler=null;
 function nameOf(r){const a=(S.allAthletes||S.athletes).find(x=>x.id===r.athleteId);return a?a.name:r.athleteName;}
@@ -1024,9 +1029,27 @@ function confirmBtn(label,onYes,sure){
 }
 
 // =============== 기록하기 ===============
+// 종목은 장비 기준: 에르고 안에 일반·존2·인터벌·기록 측정(500m~5000m, 30분)
+const ERG_KIND={free:"일반",ut2:"존2 (UT2)",int:"인터벌"};
+const ERG_TESTS_TEAM=[["500","500m"],["1k","1000m"],["2k","2000m"],["5k","5000m"],["6k","6000m"],["30m","30분"]];
+const ERG_TESTS_SOLO=[["1k","1000m"],["500","500m"],["2k","2000m"],["5k","5000m"],["30m","30분"]];
+const isErgType=t=>t in ERG_KIND||t in TEST_DIST_UI||t==="30m";
+const TEST_DIST_UI={"500":1,"1k":1,"2k":1,"5k":1,"6k":1};
+function setType(t){S.type=t;applyType();renderTypes();preview();}
+window.__setType=setType;
 function renderTypes(){
-  const list=S.solo?SOLO_TYPES.map(id=>typeOf(id)).map(t=>t.id==="free"?Object.assign({},t,{label:"로잉 기록"}):t):TYPES;
-  $("types").replaceChildren(...list.map(t=>el("button",{class:"chip",type:"button","aria-pressed":String(S.type===t.id),onclick:()=>{S.type=t.id;applyType();renderTypes();preview();}},t.label)));
+  const eqs=[["erg","에르고"],["bike","바이크"],["ski","스키에르그"],["run","러닝"],...(S.solo?[]:[["water","수상"]]),["circuit","서킷"],["weights","웨이트"]];
+  const curEq=isErgType(S.type)?"erg":S.type;
+  $("types").replaceChildren(...eqs.map(([k,l])=>el("button",{class:"chip",type:"button","aria-pressed":String(curEq===k),
+    onclick:()=>{if(k==="erg"){if(!isErgType(S.type))setType("free");}else setType(k);}},l)));
+  const kindBox=$("typeKind"),testBox=$("typeTest");
+  kindBox.hidden=curEq!=="erg";testBox.hidden=true;
+  if(curEq!=="erg")return;
+  const isTest=!(S.type in ERG_KIND);
+  kindBox.replaceChildren(el("span",{class:"lbl",text:"훈련 종류"}),...Object.entries(ERG_KIND).map(([k,l])=>el("button",{class:"chip",type:"button","aria-pressed":String(S.type===k),onclick:()=>setType(k)},l)),
+    el("button",{class:"chip",type:"button","aria-pressed":String(isTest),onclick:()=>{if(!isTest)setType(S.solo?"1k":"2k");}},"기록 측정"));
+  if(isTest){testBox.hidden=false;
+    testBox.replaceChildren(el("span",{class:"lbl",text:"측정 거리"}),...(S.solo?ERG_TESTS_SOLO:ERG_TESTS_TEAM).map(([k,l])=>el("button",{class:"chip",type:"button","aria-pressed":String(S.type===k),onclick:()=>setType(k)},l)));}
 }
 function applyType(){
   const t=typeOf(S.type);
