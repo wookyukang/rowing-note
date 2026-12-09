@@ -241,6 +241,9 @@ textarea{resize:vertical;line-height:1.5}
 .subchips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;padding-left:10px;border-left:3px solid var(--lake-soft)}
 .subchips .lbl{margin-right:4px}
 .subchips .chip{padding:6px 12px;font-size:13px}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:.45}
+.primary.notready{opacity:.55}
+input.need,select.need{border-color:var(--bad)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 20%,transparent)}
 .weeknav{display:flex;align-items:center;gap:8px}
 .weeknav .secondary{padding:5px 10px}
 .weeknav b{font-family:var(--f-mono);font-size:14px;white-space:nowrap}
@@ -1115,18 +1118,19 @@ function formValues(){
   const d=Number($("dist").value),t=parseTime($("time").value),r=Number($("rate").value)||null;
   return {d:d>0?d:null,t,r};
 }
+function setReady(ok){const b=$("saveBtn");b.disabled=!S.live;b.classList.toggle("notready",!ok);}
 function preview(){
   const {d,t}=formValues();const ty=typeOf(S.type),water=ty.water;
   $("outDist").textContent=d?String(Math.round(d)):"----";
   $("lcdSplitLbl").textContent=ty.bike||ty.gym?"TIME":ty.run?"/KM":"/500m";$("lcdWattLbl").textContent=ty.gym?"RPE":ty.run?"KM/H":"WATTS";
   if(ty.run){if(d&&t){$("outSplit").textContent=fmtTime(t/(d/1000),0);$("outWatt").textContent=(d/1000/(t/3600)).toFixed(1);}else{$("outSplit").textContent="-:--";$("outWatt").textContent="--";}
-    $("saveBtn").disabled=!(d&&t&&$("athlete").value&&S.live);return;}
+    setReady(d&&t&&$("athlete").value);return;}
   if(ty.bike||ty.gym){$("outSplit").textContent=t?fmtTime(t,0):"-:--";$("outWatt").textContent=ty.gym?(num("rpe")?String(Math.min(10,num("rpe"))):"--"):num("power")?String(num("power")):"---";
     if(ty.gym)$("outDist").textContent="----";
-    $("saveBtn").disabled=!(t&&$("athlete").value&&S.live);return;}
+    setReady(t&&$("athlete").value);return;}
   if(d&&t){$("outSplit").textContent=fmtTime(split(t,d));$("outWatt").textContent=water?"수상":String(Math.round(watts(t,d)));}
   else{$("outSplit").textContent="-:--.-";$("outWatt").textContent="---";}
-  $("saveBtn").disabled=!(d&&t&&$("athlete").value&&S.live);
+  setReady(d&&t&&$("athlete").value);
 }
 const zoneOf=maxHR=>({lo:Math.round(maxHR*.65),hi:Math.round(maxHR*.75),mid:Math.round(maxHR*.70)});
 function renderZoneHint(){
@@ -1155,7 +1159,12 @@ async function addAthlete(){
   }catch(e){msg("msg",errText(e),"err");}
 }
 async function saveRecord(){
-  const {d,t,r}=formValues();const a=curAthlete();const ty=typeOf(S.type);if(!a||!t||(!d&&!ty.bike&&!ty.gym))return;
+  const {d,t,r}=formValues();const a=curAthlete();const ty=typeOf(S.type);
+  if(!S.live){msg("msg","저장 기능을 쓸 수 없는 화면이에요.","err");return;}
+  const miss=[];if(!a)miss.push(["athlete","선수"]);if(!d&&!ty.bike&&!ty.gym)miss.push(["dist","거리"]);if(!t)miss.push(["tMin","시간"]);
+  if(miss.length){msg("msg",miss.map(m=>m[1]).join(", ")+"을(를) 입력해 주세요. 흐린 숫자는 예시예요.","err");
+    miss.forEach(([id])=>{const e=$(id);e.classList.add("need");setTimeout(()=>e.classList.remove("need"),2500);});
+    const f=$(miss[0][0]);f.focus();f.scrollIntoView({behavior:"smooth",block:"center"});return;}
   $("saveBtn").disabled=true;
   try{
     const rec={athleteId:a.id,athleteName:a.name,type:S.type,distance:d,timeSec:Math.round(t*10)/10,rate:r,hr:num("hr"),feel:S.feel,
