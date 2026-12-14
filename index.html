@@ -244,6 +244,14 @@ textarea{resize:vertical;line-height:1.5}
 input::placeholder,textarea::placeholder{color:var(--muted);opacity:.45}
 .primary.notready{opacity:.55}
 input.need,select.need{border-color:var(--bad)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 20%,transparent)}
+.daystrip{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.daystrip button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:6px 0 8px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:1px;font:500 12px var(--f-text)}
+.daystrip button b{font:600 16px var(--f-mono)}
+.daystrip button i{width:6px;height:6px;border-radius:50%;background:transparent}
+.daystrip button.has i{background:var(--buoy)}
+.daystrip button.today{border-color:var(--lake)}
+.daystrip button[aria-pressed="true"]{background:var(--lake);color:var(--on-lake);border-color:var(--lake)}
+.daystrip button[aria-pressed="true"].has i{background:var(--on-lake)}
 .weeknav{display:flex;align-items:center;gap:8px}
 .weeknav .secondary{padding:5px 10px}
 .weeknav b{font-family:var(--f-mono);font-size:14px;white-space:nowrap}
@@ -467,6 +475,16 @@ input.need,select.need{border-color:var(--bad)!important;box-shadow:0 0 0 3px co
 
       <button class="primary" id="saveBtn" type="button" disabled>기록 저장</button>
       <p class="msg" id="msg"></p>
+    </section>
+
+    <section class="panel" id="dvPanel">
+      <div class="head-row"><h2>날짜별 기록</h2>
+        <div class="weeknav"><button class="secondary" id="dvPrev" type="button" aria-label="이전 주">◀</button><input id="dvDate" type="date" aria-label="볼 날짜" style="width:auto;padding:6px 8px;font-size:14px"><button class="secondary" id="dvNext" type="button" aria-label="다음 주">▶</button></div>
+      </div>
+      <div class="daystrip" id="dvStrip"></div>
+      <div class="chips sm" id="dvScope" hidden></div>
+      <div class="stack" id="dvList" style="gap:8px"></div>
+      <p class="note" id="dvSum"></p>
     </section>
 
     <section class="panel">
@@ -1177,7 +1195,7 @@ async function saveRecord(){
     rec.rpe=num("rpe")?Math.min(10,num("rpe")):null;
     if(ty.gym){rec.distance=null;rec.rate=null;rec.gymNote=$("gymNote").value.trim()||null;}
     const editing=S.editId;
-    const pbInfo=editing?null:pbCheck(rec);
+    const pbInfo=editing?null:pbCheck(rec);dvDate=rec.date;
     if(editing){delete rec.createdAt;delete rec.by;await S.db.collection("records").doc(editing).update(rec);}
     else await S.db.collection("records").doc().set(rec);
     setSel(a.id);
@@ -1230,6 +1248,42 @@ $("recDel").onclick=async()=>{const r=recCur;if(!r)return;
   $("recDel").disabled=true;try{await S.db.collection("records").doc(r.id).delete();closeRec();msg("msg","기록을 삭제했어요.","ok");}catch(e){$("recNote").textContent=errText(e);}
   $("recDel").disabled=false;};
 let recentN=10;
+// ---- 날짜별 기록 ----
+let dvDate=null,dvAll=false;
+function dvRecords(){
+  if(S.demo)return [];
+  if(S.role==="coach"&&!S.solo){if(dvAll)return S.records;const a=$("athlete").value;return a?S.records.filter(r=>r.athleteId===a):S.records;}
+  const mineIds=(S.allAthletes||S.athletes).filter(a=>a.userId===S.me).map(a=>a.id);
+  return S.records.filter(r=>mineIds.includes(r.athleteId)||(S.solo));
+}
+function renderDayView(){
+  if(!$("dvPanel"))return;
+  if(!dvDate)dvDate=today();$("dvDate").value=dvDate;
+  const recs=dvRecords(),days=new Set(recs.map(r=>r.date));
+  const ws=mondayOf(dvDate);
+  $("dvStrip").replaceChildren(...[...Array(7)].map((_,i)=>{const d=addDays(ws,i);
+    return el("button",{type:"button",class:(days.has(d)?"has ":"")+(d===today()?"today":""),"aria-pressed":String(d===dvDate),"aria-label":d+(days.has(d)?" 기록 있음":""),
+      onclick:()=>{dvDate=d;renderDayView();}},"월화수목금토일"[i],el("b",{text:String(parseYmd(d).getDate())}),el("i"));}));
+  const coachTeam=S.role==="coach"&&!S.solo;$("dvScope").hidden=!coachTeam;
+  if(coachTeam){const a=S.athletes.find(x=>x.id===$("athlete").value);
+    $("dvScope").replaceChildren(el("button",{class:"chip",type:"button","aria-pressed":String(!dvAll),onclick:()=>{dvAll=false;renderDayView();}},a?a.name:"선택한 선수"),
+      el("button",{class:"chip",type:"button","aria-pressed":String(dvAll),onclick:()=>{dvAll=true;renderDayView();}},"팀 전체"));}
+  const list=recs.filter(r=>r.date===dvDate).sort((x,y)=>x.createdAt-y.createdAt);
+  const showName=coachTeam&&dvAll;
+  $("dvList").replaceChildren(...(list.length?list.map(r=>{const [m1,m2]=recMain(r);
+    return el("button",{class:"recitem",type:"button",onclick:()=>openRec(r)},
+      el("div",{class:"l"},el("b",{text:(showName?nameOf(r)+" · ":"")+(S.solo&&r.type==="free"?"로잉":typeLabel(r))}),
+        el("small",{text:[r.rpe?"RPE "+r.rpe:null,r.hr?"심박 "+r.hr:null,r.rate?(typeOf(r.type).bike||typeOf(r.type).run?"케이던스 ":"레이트 ")+r.rate:null,r.pain&&r.pain.length?"아픈 곳: "+r.pain.join(", "):null].filter(Boolean).join(" · ")||" "})),
+      el("div",{class:"r"},el("b",{text:m1}),el("small",{text:m2})));})
+    :[el("p",{class:"empty",text:S.demo?"기록을 저장하면 날짜별로 볼 수 있어요.":mmdd(dvDate)+"("+"일월화수목금토"[parseYmd(dvDate).getDay()]+")에는 기록이 없어요."})]));
+  if(list.length){const km=list.filter(r=>{const t2=typeOf(r.type);return !t2.bike&&!t2.gym&&!t2.run;}).reduce((a2,r)=>a2+(r.distance||0),0)/1000;
+    const mn=list.reduce((a2,r)=>a2+(r.timeSec||0),0)/60,kc=list.reduce((a2,r)=>a2+kcalOf(r),0);
+    $("dvSum").textContent="합계 · "+list.length+"회"+(km?" · "+(km>=10?km.toFixed(1):km.toFixed(2))+"km":"")+" · "+Math.round(mn)+"분"+(kc?" · 약 "+Math.round(kc)+"kcal":"");}
+  else $("dvSum").textContent="";
+}
+$("dvPrev").onclick=()=>{dvDate=addDays(dvDate||today(),-7);renderDayView();};
+$("dvNext").onclick=()=>{dvDate=addDays(dvDate||today(),7);renderDayView();};
+$("dvDate").addEventListener("change",e=>{if(e.target.value){dvDate=e.target.value;renderDayView();}});
 function renderRecent(a,mine){
   const box=$("meRecent");
   if(S.demo||!a){box.replaceChildren(el("p",{class:"empty",text:"기록을 저장하면 여기에 쌓여요. 누르면 수정할 수 있어요."}));$("meMore").hidden=true;return;}
@@ -2169,7 +2223,7 @@ function refreshMode(){
   $("demoBanner").hidden=!(S.live&&S.demo);
   $("offlineBanner").hidden=S.live;
   $("exportBtn").hidden=!(downloads&&!S.demo);
-  renderTodayPlans();renderGuide();renderTab();
+  renderTodayPlans();renderGuide();renderTab();renderDayView();
 }
 
 // ---- 이벤트 ----
@@ -2179,7 +2233,7 @@ $("saveAthlete").onclick=addAthlete;$("newName").addEventListener("keydown",e=>{
 ["dist","time","rate","power","rpe"].forEach(id=>$(id).addEventListener("input",preview));
 ["tMin","tSec"].forEach(id=>$(id).addEventListener("input",timeFromFields));
 $("tMin").addEventListener("keydown",e=>{if(e.key===":"||e.key==="."){e.preventDefault();$("tSec").focus();}});
-$("athlete").addEventListener("change",()=>{setSel($("athlete").value);$("maxRow").hidden=true;preview();renderZoneHint();renderGuide();});
+$("athlete").addEventListener("change",()=>{setSel($("athlete").value);$("maxRow").hidden=true;preview();renderZoneHint();renderGuide();renderDayView();});
 $("meAthlete").addEventListener("change",()=>{setSel($("meAthlete").value);$("meSet").hidden=true;if(S.athletes.some(a=>a.id===S.sel))$("athlete").value=S.sel;renderMe();renderZoneHint();renderGuide();preview();});
 $("saveMax").onclick=saveMax;$("saveBtn").onclick=saveRecord;$("exportBtn").onclick=exportCsv;
 $("planUnlink").onclick=()=>setPlan(null);
