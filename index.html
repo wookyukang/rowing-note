@@ -477,16 +477,6 @@ input.need,select.need{border-color:var(--bad)!important;box-shadow:0 0 0 3px co
       <p class="msg" id="msg"></p>
     </section>
 
-    <section class="panel" id="dvPanel">
-      <div class="head-row"><h2>날짜별 기록</h2>
-        <div class="weeknav"><button class="secondary" id="dvPrev" type="button" aria-label="이전 주">◀</button><input id="dvDate" type="date" aria-label="볼 날짜" style="width:auto;padding:6px 8px;font-size:14px"><button class="secondary" id="dvNext" type="button" aria-label="다음 주">▶</button></div>
-      </div>
-      <div class="daystrip" id="dvStrip"></div>
-      <div class="chips sm" id="dvScope" hidden></div>
-      <div class="stack" id="dvList" style="gap:8px"></div>
-      <p class="note" id="dvSum"></p>
-    </section>
-
     <section class="panel">
       <div class="head-row"><h2>다음 존2 세션 가이드</h2><span class="lbl" id="guideWho"></span></div>
       <div class="gbody" id="guideBody"></div>
@@ -578,6 +568,15 @@ input.need,select.need{border-color:var(--bad)!important;box-shadow:0 0 0 3px co
         <p class="msg" id="sMsg"></p>
       </div>
       <div class="stats" id="meStats"></div>
+    </section>
+    <section class="panel" id="dvPanel">
+      <div class="head-row"><h2>날짜별 기록</h2>
+        <div class="weeknav"><button class="secondary" id="dvPrev" type="button" aria-label="이전 주">◀</button><input id="dvDate" type="date" aria-label="볼 날짜" style="width:auto;padding:6px 8px;font-size:14px"><button class="secondary" id="dvNext" type="button" aria-label="다음 주">▶</button></div>
+      </div>
+      <div class="daystrip" id="dvStrip"></div>
+      <div class="chips sm" id="dvScope" hidden></div>
+      <div class="stack" id="dvList" style="gap:8px"></div>
+      <p class="note" id="dvSum"></p>
     </section>
     <section class="panel">
       <div class="head-row"><h2>개인 최고 기록</h2><span class="lbl" id="pbSub"></span></div>
@@ -1203,7 +1202,8 @@ async function saveRecord(){
     msg("msg",(editing?"수정했어요. ":"저장했어요. ")+(kc?"약 "+kc+"kcal · ":"")+a.name+" · "+(ty.gym?ty.label+" "+fmtTime(t,0)+(rec.rpe?" · RPE "+rec.rpe:""):ty.bike?"바이크 "+fmtTime(t,0)+(rec.power?" · "+rec.power+"W":""):ty.run?"러닝 "+(d/1000)+"km · "+fmtTime(t/(d/1000),0)+"/km":fmtTime(split(t,d))+" /500m")+(ty.zone&&rec.hr?" · 아래에서 다음 세션 목표를 확인하세요.":""),"ok");
     if(!editing){const saved=Object.assign({},rec,{athleteName:a.name});
       if(pbInfo&&pbInfo.pb){$("msg").prepend(el("b",{style:"color:var(--buoy)"},pbInfo.first?"첫 기록! ":"개인 최고 기록! "));}
-      $("msg").append(" ",el("button",{class:"secondary",type:"button",style:"margin-top:6px",onclick:()=>openShare({kind:"record",rec:saved,pb:pbInfo})},pbInfo&&pbInfo.pb?"PB 공유 카드 만들기":"공유 카드 만들기"));}
+      $("msg").append(" ",el("button",{class:"secondary",type:"button",style:"margin-top:6px",onclick:()=>openShare({kind:"record",rec:saved,pb:pbInfo})},pbInfo&&pbInfo.pb?"PB 공유 카드 만들기":"공유 카드 만들기"),
+        " ",el("button",{class:"secondary",type:"button",style:"margin-top:6px",onclick:()=>{setSel(a.id);dvDate=rec.date;setTab("me");window.scrollTo({top:0});}},"날짜별 기록 보기"));}
     if(!ty.time)$("time").value="";
     if(!ty.dist)$("dist").value="";
     ["rate","hr","hr1","hr2","weight","painNote","power","rpe","gymNote"].forEach(id=>$(id).value="");
@@ -1252,9 +1252,9 @@ let recentN=10;
 let dvDate=null,dvAll=false;
 function dvRecords(){
   if(S.demo)return [];
-  if(S.role==="coach"&&!S.solo){if(dvAll)return S.records;const a=$("athlete").value;return a?S.records.filter(r=>r.athleteId===a):S.records;}
-  const mineIds=(S.allAthletes||S.athletes).filter(a=>a.userId===S.me).map(a=>a.id);
-  return S.records.filter(r=>mineIds.includes(r.athleteId)||(S.solo));
+  if(S.solo)return S.records;
+  if(S.role==="coach"&&dvAll)return S.records;
+  const a=$("meAthlete").value;return a?S.records.filter(r=>r.athleteId===a):[];
 }
 function renderDayView(){
   if(!$("dvPanel"))return;
@@ -1265,7 +1265,7 @@ function renderDayView(){
     return el("button",{type:"button",class:(days.has(d)?"has ":"")+(d===today()?"today":""),"aria-pressed":String(d===dvDate),"aria-label":d+(days.has(d)?" 기록 있음":""),
       onclick:()=>{dvDate=d;renderDayView();}},"월화수목금토일"[i],el("b",{text:String(parseYmd(d).getDate())}),el("i"));}));
   const coachTeam=S.role==="coach"&&!S.solo;$("dvScope").hidden=!coachTeam;
-  if(coachTeam){const a=S.athletes.find(x=>x.id===$("athlete").value);
+  if(coachTeam){const a=S.athletes.find(x=>x.id===$("meAthlete").value);
     $("dvScope").replaceChildren(el("button",{class:"chip",type:"button","aria-pressed":String(!dvAll),onclick:()=>{dvAll=false;renderDayView();}},a?a.name:"선택한 선수"),
       el("button",{class:"chip",type:"button","aria-pressed":String(dvAll),onclick:()=>{dvAll=true;renderDayView();}},"팀 전체"));}
   const list=recs.filter(r=>r.date===dvDate).sort((x,y)=>x.createdAt-y.createdAt);
@@ -1672,6 +1672,7 @@ function renderMe(){
     mine.length?el("div",{class:"legend"},...series.map(s=>el("span",null,el("i",{style:"background:"+s.color}),s.name))):"",
     mine.length&&unit==="km"?el("p",{class:"note",text:"바이크·서킷·웨이트는 거리가 없어서 '시간 분'에서만 보여요. 동계에는 시간으로 보는 걸 추천해요."}):"");
   renderMeFeedback(a);
+  renderDayView();
   renderRecent(a,mine);
   // load (session RPE)
   const lg=weeks.map(w=>({label:mmdd(w),v:{}}));let unk=0;
